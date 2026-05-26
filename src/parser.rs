@@ -1,39 +1,82 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParserState {
+    Normal,
+    SingleQuote,
+    DoubleQuote,
+}
+
 /// パイプライン全体を、シングルクォーテーション、ダブルクォーテーション、および
 /// バックスラッシュエスケープを考慮して、パイプ（`|`）で各ステージに分割します。
 pub fn parse_pipeline(input: &str) -> Vec<String> {
     let mut stages = Vec::new();
     let mut current_stage = String::new();
-    let mut in_single_quote = false;
-    let mut in_double_quote = false;
+    let mut state = ParserState::Normal;
     let mut chars = input.chars().peekable();
 
     while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                // エスケープ文字の処理。エスケープ文字自体と、その次の文字をそのまま現在のステージに追加
-                current_stage.push(c);
-                if let Some(next_c) = chars.next() {
-                    current_stage.push(next_c);
+        match state {
+            // 【通常状態（クォート外）】
+            ParserState::Normal => match c {
+                '\\' => {
+                    // クォート外のバックスラッシュは、次の文字を無条件にエスケープする
+                    current_stage.push(c);
+                    if let Some(next_c) = chars.next() {
+                        current_stage.push(next_c);
+                    }
                 }
-            }
-            '\'' if !in_double_quote => {
-                // シングルクォートのトグル
-                in_single_quote = !in_single_quote;
-                current_stage.push(c);
-            }
-            '"' if !in_single_quote => {
-                // ダブルクォートのトグル
-                in_double_quote = !in_double_quote;
-                current_stage.push(c);
-            }
-            '|' if !in_single_quote && !in_double_quote => {
-                // クォート外のパイプで分割
-                stages.push(current_stage.trim().to_string());
-                current_stage = String::new();
-            }
-            _ => {
-                current_stage.push(c);
-            }
+                '\'' => {
+                    state = ParserState::SingleQuote;
+                    current_stage.push(c);
+                }
+                '"' => {
+                    state = ParserState::DoubleQuote;
+                    current_stage.push(c);
+                }
+                '|' => {
+                    // 通常状態でのパイプで分割
+                    stages.push(current_stage.trim().to_string());
+                    current_stage = String::new();
+                }
+                _ => {
+                    current_stage.push(c);
+                }
+            },
+
+            // 【シングルクォート内部】
+            ParserState::SingleQuote => match c {
+                '\'' => {
+                    state = ParserState::Normal;
+                    current_stage.push(c);
+                }
+                _ => {
+                    // 全てそのまま無評価で文字として扱う
+                    current_stage.push(c);
+                }
+            },
+
+            // 【ダブルクォート内部】
+            ParserState::DoubleQuote => match c {
+                '"' => {
+                    state = ParserState::Normal;
+                    current_stage.push(c);
+                }
+                '\\' => {
+                    // ダブルクォート内では、次の文字が '"' または '\\' の場合のみエスケープ
+                    if let Some(&next_c) = chars.peek() {
+                        if next_c == '"' || next_c == '\\' {
+                            current_stage.push(c);
+                            current_stage.push(chars.next().unwrap());
+                        } else {
+                            current_stage.push(c);
+                        }
+                    } else {
+                        current_stage.push(c);
+                    }
+                }
+                _ => {
+                    current_stage.push(c);
+                }
+            },
         }
     }
     
@@ -89,6 +132,16 @@ mod tests {
             "ls".to_string(),
             "".to_string(),
             "grep foo".to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_single_quote_backslash() {
+        let input = "echo 'a\\b' | grep '\\'";
+        let expected = vec![
+            "echo 'a\\b'".to_string(),
+            "grep '\\'".to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
