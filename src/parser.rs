@@ -94,54 +94,112 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_simple_split() {
-        let input = "cat file.txt | grep error | awk '{print $2}'";
+    fn test_simple_pipeline_split() {
+        // 通常のパイプによる単純な分割
+        let input = r#"cat file.txt | grep error | awk '{print $2}'"#;
         let expected = vec![
-            "cat file.txt".to_string(),
-            "grep error".to_string(),
-            "awk '{print $2}'".to_string(),
+            r#"cat file.txt"#.to_string(),
+            r#"grep error"#.to_string(),
+            r#"awk '{print $2}'"#.to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
 
     #[test]
-    fn test_pipe_in_quotes() {
-        let input = "echo \"hello | world\" | grep '|' | echo 'a | b'";
+    fn test_pipe_inside_double_quotes_ignored() {
+        // ダブルクォート内のパイプ文字の無視
+        let input = r#"echo "hello | world" | grep foo"#;
         let expected = vec![
-            "echo \"hello | world\"".to_string(),
-            "grep '|'".to_string(),
-            "echo 'a | b'".to_string(),
+            r#"echo "hello | world""#.to_string(),
+            r#"grep foo"#.to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
 
     #[test]
-    fn test_escaped_pipe() {
-        let input = "echo hello \\| world | grep foo";
+    fn test_pipe_inside_single_quotes_ignored() {
+        // シングルクォート内のパイプ文字の無視
+        let input = r#"echo 'a | b' | grep foo"#;
         let expected = vec![
-            "echo hello \\| world".to_string(),
-            "grep foo".to_string(),
+            r#"echo 'a | b'"#.to_string(),
+            r#"grep foo"#.to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
 
     #[test]
-    fn test_empty_stages() {
-        let input = "ls | | grep foo";
+    fn test_escaped_pipe_outside_quotes_ignored() {
+        // クォート外のエスケープされたパイプ文字の無視
+        let input = r#"echo hello \| world | grep foo"#;
         let expected = vec![
-            "ls".to_string(),
-            "".to_string(),
-            "grep foo".to_string(),
+            r#"echo hello \| world"#.to_string(),
+            r#"grep foo"#.to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
 
     #[test]
-    fn test_single_quote_backslash() {
-        let input = "echo 'a\\b' | grep '\\'";
+    fn test_empty_stages_preserved() {
+        // 連続するパイプによる空ステージの維持
+        let input = r#"ls | | grep foo"#;
         let expected = vec![
-            "echo 'a\\b'".to_string(),
-            "grep '\\'".to_string(),
+            r#"ls"#.to_string(),
+            r#""#.to_string(),
+            r#"grep foo"#.to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_backslash_inside_single_quotes_treated_as_literal() {
+        // シングルクォート内のバックスラッシュが閉じクォートをエスケープしないことの検証
+        let input = r#"echo 'a\' | grep foo"#;
+        let expected = vec![
+            r#"echo 'a\'"#.to_string(),
+            r#"grep foo"#.to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_escaped_double_quote_inside_double_quotes_ignored() {
+        // ダブルクォート内のエスケープされたダブルクォート (\") の検証
+        let input = r#"grep "c\"d" | awk foo"#;
+        let expected = vec![
+            r#"grep "c\"d""#.to_string(),
+            r#"awk foo"#.to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_escaped_backslash_inside_double_quotes_ignored() {
+        // ダブルクォート内のエスケープされたバックスラッシュ (\\) の検証
+        let input = r#"echo "a\\b" | grep foo"#;
+        let expected = vec![
+            r#"echo "a\\b""#.to_string(),
+            r#"grep foo"#.to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_non_escape_backslash_inside_double_quotes_treated_as_literal() {
+        // ダブルクォート内の非エスケープ対象バックスラッシュの検証
+        let input = r#"awk "e\f" | grep foo"#;
+        let expected = vec![
+            r#"awk "e\f""#.to_string(),
+            r#"grep foo"#.to_string(),
+        ];
+        assert_eq!(parse_pipeline(input), expected);
+    }
+
+    #[test]
+    fn test_unbalanced_single_quote_handled_safely() {
+        // 未クローズクォートの安全なハンドリング検証
+        let input = r#"echo 'hello | grep world"#;
+        let expected = vec![
+            r#"echo 'hello | grep world"#.to_string(),
         ];
         assert_eq!(parse_pipeline(input), expected);
     }
